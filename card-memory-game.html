@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>가려진 숫자 맞추기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg1: #1a1a2e;
+    --bg2: #16213e;
+    --accent: #e94560;
+    --gold: #f9c74f;
+    --ok: #43aa8b;
+    --card-back: linear-gradient(135deg, #533483, #0f3460);
+    --card-face: #f5f5f5;
+  }
+  body {
+    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+    min-height: 100vh;
+    background: radial-gradient(circle at top, var(--bg2), var(--bg1));
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    overflow-x: hidden;
+  }
+  h1 {
+    font-size: clamp(24px, 5vw, 38px);
+    letter-spacing: 2px;
+    margin-bottom: 4px;
+    background: linear-gradient(90deg, var(--gold), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .subtitle { color: #aaa; font-size: 14px; margin-bottom: 18px; }
+
+  /* 상태바 */
+  .hud {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    justify-content: center;
+    margin-bottom: 18px;
+  }
+  .stat {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 12px;
+    padding: 10px 18px;
+    text-align: center;
+    min-width: 84px;
+  }
+  .stat .label { font-size: 12px; color: #bbb; }
+  .stat .value { font-size: 24px; font-weight: 700; }
+  .stat.correct .value { color: var(--ok); }
+  .stat.wrong .value { color: var(--accent); }
+  .stat.time .value { color: var(--gold); }
+
+  /* 제시 영역 */
+  .prompt {
+    background: rgba(255,255,255,0.06);
+    border: 2px dashed rgba(255,255,255,0.25);
+    border-radius: 16px;
+    padding: 14px 26px;
+    margin-bottom: 20px;
+    text-align: center;
+    min-height: 86px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 260px;
+  }
+  .prompt .ptext { font-size: 15px; color: #ccc; margin-bottom: 6px; }
+  .prompt .ptarget { display: flex; align-items: center; gap: 10px; }
+  .prompt .pnum { font-size: 34px; font-weight: 800; color: var(--gold); }
+  .prompt .pshape { font-size: 34px; }
+
+  /* 카드 그리드 */
+  .board {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 14px;
+    perspective: 1000px;
+    margin-bottom: 10px;
+  }
+  @media (max-width: 560px) {
+    .board { grid-template-columns: repeat(2, 1fr); }
+  }
+  .card {
+    width: 92px;
+    height: 120px;
+    cursor: pointer;
+    position: relative;
+    border-radius: 12px;
+    transition: transform 0.15s;
+  }
+  /* 카드가 뒤집힐 때 살짝 돌아가는 연출 (내용은 항상 보이도록 불투명도로 전환) */
+  .card.flipped { animation: cardFlip 0.4s ease; }
+  @keyframes cardFlip {
+    0%   { transform: rotateY(-80deg) scale(0.92); }
+    100% { transform: rotateY(0deg) scale(1); }
+  }
+  .card .side {
+    position: absolute;
+    inset: 0;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    box-shadow: 0 6px 14px rgba(0,0,0,0.4);
+    user-select: none;
+    transition: opacity 0.25s ease;
+  }
+  .card .back {
+    background: var(--card-back);
+    font-size: 30px;
+    color: rgba(255,255,255,0.5);
+    border: 2px solid rgba(255,255,255,0.15);
+    opacity: 1;
+  }
+  .card .face {
+    background: var(--card-face);
+    color: #222;
+    border: 2px solid #ddd;
+    opacity: 0;
+  }
+  /* 뒤집힌 상태: 앞면(숫자·기호)을 보이고 뒷면을 숨김 */
+  .card.flipped .back { opacity: 0; }
+  .card.flipped .face { opacity: 1; }
+  .card .face .num { font-size: 30px; font-weight: 800; }
+  .card .face .shape { font-size: 30px; }
+  .card.disabled { cursor: default; }
+  .card.disabled:not(.flipped) .back { opacity: 0.55; }
+  .card.solved .face { border-color: var(--ok); box-shadow: 0 0 14px var(--ok); }
+  .card:not(.disabled):hover { transform: translateY(-4px); }
+
+  .hint { color: #999; font-size: 13px; margin: 8px 0 16px; height: 18px; text-align: center;}
+
+  button.btn {
+    background: linear-gradient(90deg, var(--accent), #b83b5e);
+    border: none;
+    color: #fff;
+    font-size: 16px;
+    padding: 12px 28px;
+    border-radius: 30px;
+    cursor: pointer;
+    font-weight: 600;
+    letter-spacing: 1px;
+    transition: transform 0.15s, box-shadow 0.15s;
+    box-shadow: 0 4px 12px rgba(233,69,96,0.4);
+  }
+  button.btn:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(233,69,96,0.55); }
+  button.btn:active { transform: translateY(0); }
+  #showBtn { margin-bottom: 18px; }
+  button.btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+    box-shadow: none;
+    transform: none;
+  }
+
+  /* 흔들림 */
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    15% { transform: translateX(-14px) rotate(-1deg); }
+    30% { transform: translateX(12px) rotate(1deg); }
+    45% { transform: translateX(-10px); }
+    60% { transform: translateX(8px); }
+    75% { transform: translateX(-5px); }
+  }
+  body.shaking { animation: shake 0.5s; }
+
+  /* 오버레이 */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.8);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    z-index: 50;
+    text-align: center;
+    padding: 20px;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 { font-size: 46px; margin-bottom: 12px; }
+  .overlay.win h2 { color: var(--ok); }
+  .overlay.lose h2 { color: var(--accent); }
+  .overlay p { color: #ccc; font-size: 17px; margin-bottom: 24px; }
+  .pulse { animation: pulse 0.6s ease; }
+  @keyframes pulse { 0%{transform:scale(1)} 50%{transform:scale(1.25)} 100%{transform:scale(1)} }
+</style>
+</head>
+<body>
+  <h1>가려진 숫자 맞추기</h1>
+  <div class="subtitle">카드를 모두 외운 뒤, 제시되는 숫자·도형의 위치를 찾으세요!</div>
+
+  <button class="btn" id="showBtn">🃏 보여주기</button>
+
+  <div class="hud">
+    <div class="stat correct"><div class="label">맞춤</div><div class="value" id="correctVal">0</div></div>
+    <div class="stat wrong"><div class="label">틀림</div><div class="value" id="wrongVal">0</div></div>
+    <div class="stat time"><div class="label">시간</div><div class="value" id="timeVal">0</div></div>
+  </div>
+
+  <div class="prompt" id="prompt">
+    <div class="ptext">🃏 보여주기 버튼을 눌러 카드를 확인하세요</div>
+  </div>
+
+  <div class="board" id="board"></div>
+
+  <div class="hint" id="hint"></div>
+
+  <div class="overlay" id="overlay">
+    <h2 id="overlayTitle"></h2>
+    <p id="overlayMsg"></p>
+    <button class="btn" id="restartBtn">다시 하기</button>
+  </div>
+
+<script>
+(() => {
+  const SHAPES = ["●","■","▲","★","♦","♥","♣","◆","✦","⬟"];
+  const board = document.getElementById("board");
+  const promptEl = document.getElementById("prompt");
+  const hintEl = document.getElementById("hint");
+  const showBtn = document.getElementById("showBtn");
+  const correctVal = document.getElementById("correctVal");
+  const wrongVal = document.getElementById("wrongVal");
+  const timeVal = document.getElementById("timeVal");
+  const overlay = document.getElementById("overlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayMsg = document.getElementById("overlayMsg");
+  const restartBtn = document.getElementById("restartBtn");
+
+  const WIN_TARGET = 3;   // 3장 이상 맞추면 승리
+  const LOSE_LIMIT = 3;   // 3회 이상 틀리면 실패
+
+  let cards = [];         // {num, shape, el, solved}
+  let correct = 0;
+  let wrong = 0;
+  let seconds = 0;
+  let timerId = null;
+  let phase = "idle";     // idle | memorize | play | over
+  let currentTarget = null;
+  let remainingTargets = [];
+
+  function shuffle(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function buildCards() {
+    board.innerHTML = "";
+    cards = [];
+    // 숫자 1~10, 도형은 섞어서 배정
+    const nums = shuffle([1,2,3,4,5,6,7,8,9,10]);
+    const shapes = shuffle([...SHAPES]);
+    for (let i = 0; i < 10; i++) {
+      const data = { num: nums[i], shape: shapes[i], solved: false };
+      const card = document.createElement("div");
+      card.className = "card";
+      card.innerHTML = `
+        <div class="side back">?</div>
+        <div class="side face">
+          <div class="num">${data.num}</div>
+          <div class="shape">${data.shape}</div>
+        </div>`;
+      data.el = card;
+      card.addEventListener("click", () => onCardClick(data));
+      board.appendChild(card);
+      cards.push(data);
+    }
+  }
+
+  function startTimer() {
+    stopTimer();
+    timerId = setInterval(() => {
+      seconds++;
+      timeVal.textContent = seconds;
+    }, 1000);
+  }
+  function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
+
+  function startGame() {
+    correct = 0; wrong = 0; seconds = 0;
+    correctVal.textContent = 0;
+    wrongVal.textContent = 0;
+    timeVal.textContent = 0;
+    overlay.className = "overlay";
+    showBtn.disabled = true;
+    showBtn.style.display = "none";
+    phase = "memorize";
+    buildCards();
+
+    // 암기 단계: 10장을 한 번에 모두 공개
+    promptEl.innerHTML = `<div class="ptext">🧠 카드를 외우세요! 잠시 후 모두 가려집니다</div>`;
+    cards.forEach(c => { c.el.classList.add("disabled", "flipped"); });
+
+    const MEMORIZE_SEC = 5;  // 10장을 한 번에 보여주는 시간(초)
+    let remain = MEMORIZE_SEC;
+    hintEl.textContent = `${remain}초 후 시작...`;
+    const countdown = setInterval(() => {
+      remain--;
+      if (remain > 0) {
+        hintEl.textContent = `${remain}초 후 시작...`;
+      } else {
+        clearInterval(countdown);
+        hintEl.textContent = "";
+        cards.forEach(c => c.el.classList.remove("disabled", "flipped"));
+        beginPlay();
+      }
+    }, 1000);
+  }
+
+  function beginPlay() {
+    phase = "play";
+    startTimer();
+    // 제시할 순서 (모든 카드를 후보로, 섞음)
+    remainingTargets = shuffle([...cards]);
+    nextTarget();
+  }
+
+  function nextTarget() {
+    // 아직 안 맞춘 카드 중에서 제시
+    const pool = remainingTargets.filter(c => !c.solved);
+    if (pool.length === 0) return;
+    currentTarget = pool[0];
+    promptEl.innerHTML = `
+      <div class="ptext">이 카드는 어디에 있을까요?</div>
+      <div class="ptarget">
+        <span class="pnum">${currentTarget.num}</span>
+        <span class="pshape">${currentTarget.shape}</span>
+      </div>`;
+  }
+
+  function onCardClick(data) {
+    if (phase !== "play") return;
+    if (data.solved) return;
+    if (!currentTarget) return;
+
+    // 잠깐 뒤집어 보여주기
+    data.el.classList.add("flipped");
+
+    if (data.num === currentTarget.num && data.shape === currentTarget.shape) {
+      // 정답
+      correct++;
+      correctVal.textContent = correct;
+      correctVal.parentElement.classList.remove("pulse");
+      void correctVal.offsetWidth;
+      correctVal.parentElement.classList.add("pulse");
+      data.solved = true;
+      data.el.classList.add("solved", "disabled");
+      hintEl.textContent = "✅ 정답!";
+      if (correct >= WIN_TARGET) {
+        setTimeout(() => endGame(true), 500);
+        return;
+      }
+      setTimeout(() => { hintEl.textContent = ""; nextTarget(); }, 700);
+    } else {
+      // 오답
+      wrong++;
+      wrongVal.textContent = wrong;
+      document.body.classList.remove("shaking");
+      void document.body.offsetWidth;
+      document.body.classList.add("shaking");
+      hintEl.textContent = "❌ 틀렸습니다!";
+      setTimeout(() => {
+        data.el.classList.remove("flipped");
+        document.body.classList.remove("shaking");
+      }, 500);
+      if (wrong >= LOSE_LIMIT) {
+        setTimeout(() => endGame(false), 550);
+        return;
+      }
+      setTimeout(() => { hintEl.textContent = ""; }, 800);
+    }
+  }
+
+  function endGame(won) {
+    phase = "over";
+    stopTimer();
+    // 모든 카드 공개
+    cards.forEach(c => { c.el.classList.add("flipped", "disabled"); });
+    overlay.className = "overlay show " + (won ? "win" : "lose");
+    overlayTitle.textContent = won ? "🎉 승리!" : "💥 실패!";
+    overlayMsg.textContent = won
+      ? `${seconds}초 만에 ${correct}장을 맞췄습니다! (틀림 ${wrong}회)`
+      : `${LOSE_LIMIT}번 틀렸습니다. 맞춤 ${correct}장 · 시간 ${seconds}초`;
+  }
+
+  showBtn.addEventListener("click", startGame);
+  restartBtn.addEventListener("click", startGame);
+})();
+</script>
+</body>
+</html>
